@@ -301,12 +301,13 @@ var rule = {
             vod_actor: v.vodActor || '',
             vod_remarks: (v.vodVersion || '') + ' ' + (v.vodScore || ''),
             vod_content: (v.vodBlurb || '').replace(/<[^>]*>/g, ''),
-            vod_play_from: lines.map(function (x) { return x.n; }).join('&'),
+            // 引擎按 $$$ 拆分多线路(不是 &), 单线路时也保持同一分隔符
+            vod_play_from: lines.map(function (x) { return x.n; }).join('$$$'),
             vod_play_url: lines.map(function (L) {
                 return eps.map(function (e) {
                     return (e.name || '播放') + '$' + String(v.vodId) + '-' + String(e.nid) + '-' + L.r;
                 }).join('#');
-            }).join('&')
+            }).join('$$$')
         };
     }),
     搜索: $js.toString(() => {
