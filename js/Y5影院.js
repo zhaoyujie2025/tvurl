@@ -21,6 +21,8 @@
 var Y5_HOST = 'https://jysct15.com';
 var Y5_API = Y5_HOST + '/api/mw-movie';
 var Y5_KEY = 'cb808529bae6b6be45ecfab29a4889bc';
+// 接口对 UA 无强校验, PC 浏览器 UA 即可; 也可换 WAP: 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36'
+var Y5_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 // ---------------- UTF-8 编码 ----------------
 function y5Utf8Bytes(s) {
@@ -172,7 +174,7 @@ function y5Headers(params) {
     var sigStr = y5SignStr(params);
     var sign = y5Sha1Bytes(y5Utf8Bytes(y5Md5Bytes(y5Utf8Bytes(sigStr))));
     return {
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36',
+        'User-Agent': Y5_UA,
         'Referer': Y5_HOST + '/',
         'client-type': '1',
         'sign': sign,
@@ -213,6 +215,10 @@ function y5ListToVods(rows) {
 var rule = {
     title: 'Y5影院',
     host: Y5_HOST,
+    // 引擎 detail() 用本项把 vod_id 还原成二级入参; 留空则二级 input 为空串, 详情与剧集列表全部拿不到
+    detailUrl: 'fyid',
+    // 仅作非空占位(引擎 searchParse 在 searchUrl 为空时直接返回 {}), 搜索实际走 搜索 里的 API
+    searchUrl: Y5_HOST + '/search/**',
     class_name: '电影&电视剧&综艺&动漫&短剧',
     class_url: '1&2&3&4&88',
     filterable: 1,
@@ -220,7 +226,7 @@ var rule = {
     quickSearch: 1,
     play_parse: true, // drpy2 引擎要求开启此项 lazy 免嗅探才会生效
     timeout: 8000,
-    lazy: 'js:let ids=input.split("-");let j=y5Call("/anonymous/v2/video/episode/url",{clientType:"1",id:ids[0],nid:ids[1]});let arr=(j.data||{}).list||[];let u="";for(let i=0;i<arr.length;i++){if(arr[i].url){u=arr[i].url;break;}}input=u',
+    lazy: 'js:let ids=String(input).split("-");let vid=ids[0],nid=ids[1];let j=y5Call("/anonymous/v2/video/episode/url",{clientType:"1",id:vid,nid:nid});let arr=(j.data||{}).list||[];let u="";for(let i=0;i<arr.length;i++){if(arr[i].url&&!arr[i].needLogin){u=arr[i].url;break;}}if(!u){for(let i=0;i<arr.length;i++){if(arr[i].url){u=arr[i].url;break;}}}if(u){input=u}',
     filter: {
         '1': [{ key: 'class', name: '类型', value: [{n:'全部',v:''},{n:'喜剧',v:'喜剧'},{n:'动作',v:'动作'},{n:'爱情',v:'爱情'},{n:'科幻',v:'科幻'},{n:'悬疑',v:'悬疑'},{n:'奇幻',v:'奇幻'},{n:'恐怖',v:'恐怖'},{n:'剧情',v:'剧情'},{n:'犯罪',v:'犯罪'},{n:'战争',v:'战争'},{n:'动画',v:'动画'},{n:'纪录片',v:'纪录片'}] },
               { key: 'year', name: '年份', value: [{n:'全部',v:''},{n:'2026',v:'2026'},{n:'2025',v:'2025'},{n:'2024',v:'2024'},{n:'2023',v:'2023'},{n:'2022',v:'2022'},{n:'2021',v:'2021'},{n:'2020',v:'2020'},{n:'更早',v:'2019'}] },
@@ -256,7 +262,12 @@ var rule = {
         VODS = y5ListToVods((j.data || {}).list || []);
     }),
     二级: $js.toString(() => {
-        var j = y5Call('/anonymous/video/detail', { id: String(input) });
+        // 引擎会把 detailUrl 归一化成绝对 URL, 因此 input 可能是 https://host/148882 这种整条地址;
+        // 取去掉 query 后的最后一段数字作为影片 id (不能取第一段, 否则会误取域名里的数字)
+        var s = String(input == null ? '' : input).split('?')[0].split('#')[0];
+        var m = s.match(/[0-9]+/g);
+        var vid = (m && m.length) ? m[m.length - 1] : s;
+        var j = y5Call('/anonymous/video/detail', { id: vid });
         var v = j.data || {};
         var eps = v.episodeList || [];
         var items = [];
