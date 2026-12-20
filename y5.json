@@ -1,0 +1,44 @@
+{
+  "spider": "https://gh-proxy.com/https://raw.githubusercontent.com/zhaoyujie2025/tvurl/main/jar/spider.jar;md5;9f7227651023177d2a036830180add15",
+  "wallpaper": "https://wallpaper-1tg.pages.dev/",
+  "doh": [
+    {
+      "name": "Cloudflare",
+      "url": "https://cloudflare-dns.com/dns-query",
+      "ips": ["1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001"]
+    },
+    {
+      "name": "Google",
+      "url": "https://dns.google/dns-query",
+      "ips": ["8.8.4.4", "8.8.8.8"]
+    },
+    {
+      "name": "AdGuard",
+      "url": "https://dns.adguard.com/dns-query",
+      "ips": ["94.140.14.14", "94.140.15.15"]
+    }
+  ],
+  "sites": [
+    {
+      "key": "y5",
+      "name": "Y5影院",
+      "type": 3,
+      "api": "https://gh-proxy.com/https://raw.githubusercontent.com/zhaoyujie2025/tvurl/main/lib/drpy2.min.js",
+      "ext": "https://gh-proxy.com/https://raw.githubusercontent.com/zhaoyujie2025/tvurl/main/js/Y5影院.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "changeable": 0,
+      "indexs": 1,
+      "timeout": 15,
+      "style": {
+        "type": "rect",
+        "ratio": 1.33
+      }
+    }
+  ],
+  "parses": [],
+  "flags": [],
+  "rules": [],
+  "ads": []
+}
