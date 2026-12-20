@@ -286,3 +286,9 @@ var rule = {
         VODS = y5ListToVods(((j.data || {}).result || {}).list || []);
     })
 };
+// drpy2 引擎以 eval("(function(){...})()") 的 IIFE 方式加载本文件(drpy2.min.js init 函数),
+// 本文件的顶层函数只在包装作用域内可见; 而一级/二级/搜索/lazy 等 js: 代码块由引擎在包装外
+// 的全局作用域执行, 必须把辅助函数挂到全局对象上才能被调用
+var y5G = typeof globalThis !== 'undefined' ? globalThis : this;
+y5G.y5Call = y5Call;
+y5G.y5ListToVods = y5ListToVods;
