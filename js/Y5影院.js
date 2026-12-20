@@ -317,16 +317,9 @@ var rule = {
     })
 };
 
-// 引擎把 rule.filter 原样输出为 filters, 且字符串会被 ungzip 分支清空;
-// 故用按分类分组的数组格式, 对象格式会被严格按标准解析的客户端丢弃
-(function () {
-    var names = { '1': '电影', '2': '电视剧', '3': '综艺', '4': '动漫', '88': '短剧' };
-    var arr = [];
-    Object.keys(rule.filter).forEach(function (k) {
-        arr.push({ key: k, name: names[k] || k, value: rule.filter[k] });
-    });
-    rule.filter = arr; // 数组格式: 严格按标准解析的客户端也能拿到筛选项
-})();
+// 保持 drpy 约定的对象格式(键=分类id)原样输出为 filters; 不可改成数组:
+// 标准客户端的 filters 元素要求 value 是 {n,v} 单维度列表, 多维结构会让解析异常
+
 
 // drpy2 引擎以 eval("(function(){...})()") 的 IIFE 方式加载本文件(drpy2.min.js init 函数),
 // 本文件的顶层函数只在包装作用域内可见; 而一级/二级/搜索/lazy 等 js: 代码块由引擎在包装外
