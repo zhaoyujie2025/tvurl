@@ -224,10 +224,10 @@ var rule = {
     filterable: 1,
     searchable: 1,
     quickSearch: 1,
-    play_parse: true, // drpy2 引擎要求开启此项 lazy 免嗅探才会生效
+    play_parse: 1, // 开启 lazy 免嗅探(写数字 1, 比 true 兼容性更好)
     timeout: 20000, // 取流请求的超时(默认5秒); 电视端/模拟器网络慢时 8 秒会超时导致播放报“连接超时”
     // input 形如 vodId-nid-清晰度; 优先取本线路对应的清晰度, 取不到再依次退到最高清晰度和第一条可用地址
-    lazy: 'js:let ids=String(input).split("-");let vid=ids[0],nid=ids[1],res=ids[2];let arr=[];for(let k=0;k<2;k++){try{let j=y5Call("/anonymous/v2/video/episode/url",{clientType:"1",id:vid,nid:nid});arr=(j.data||{}).list||[];}catch(e){arr=[];}if(arr.length){break;}}let u="";for(let i=0;i<arr.length;i++){if(arr[i].url&&String(arr[i].resolution)===String(res)){u=arr[i].url;break;}}if(!u){let best=-1;for(let i=0;i<arr.length;i++){if(arr[i].url&&Number(arr[i].resolution)>best){best=Number(arr[i].resolution);u=arr[i].url;}}}if(!u){for(let i=0;i<arr.length;i++){if(arr[i].url){u=arr[i].url;break;}}}if(u){input=u}',
+    lazy: 'js:var ids=String(input).split("-");var vid=ids[0],nid=ids[1],res=ids[2];var arr=[];for(var k=0;k<2;k++){try{var j=y5Call("/anonymous/v2/video/episode/url",{clientType:"1",id:vid,nid:nid});arr=(j.data||{}).list||[];}catch(e){arr=[];}if(arr.length){break;}}var u="";for(var i=0;i<arr.length;i++){if(arr[i].url&&String(arr[i].resolution)===String(res)){u=arr[i].url;break;}}if(!u){var best=-1;for(var i=0;i<arr.length;i++){if(arr[i].url&&Number(arr[i].resolution)>best){best=Number(arr[i].resolution);u=arr[i].url;}}}if(!u){for(var i=0;i<arr.length;i++){if(arr[i].url){u=arr[i].url;break;}}}if(u){input={parse:0,url:u,jx:0}}',
     filter: {
         '1': [{ key: 'class', name: '类型', value: [{n:'全部',v:''},{n:'喜剧',v:'喜剧'},{n:'动作',v:'动作'},{n:'爱情',v:'爱情'},{n:'科幻',v:'科幻'},{n:'悬疑',v:'悬疑'},{n:'奇幻',v:'奇幻'},{n:'恐怖',v:'恐怖'},{n:'剧情',v:'剧情'},{n:'犯罪',v:'犯罪'},{n:'战争',v:'战争'},{n:'动画',v:'动画'},{n:'纪录片',v:'纪录片'}] },
               { key: 'year', name: '年份', value: [{n:'全部',v:''},{n:'2026',v:'2026'},{n:'2025',v:'2025'},{n:'2024',v:'2024'},{n:'2023',v:'2023'},{n:'2022',v:'2022'},{n:'2021',v:'2021'},{n:'2020',v:'2020'},{n:'更早',v:'2019'}] },
@@ -316,6 +316,18 @@ var rule = {
         VODS = y5ListToVods(((j.data || {}).result || {}).list || []);
     })
 };
+
+// 引擎把 rule.filter 原样输出为 filters, 且字符串会被 ungzip 分支清空;
+// 故用按分类分组的数组格式, 对象格式会被严格按标准解析的客户端丢弃
+(function () {
+    var names = { '1': '电影', '2': '电视剧', '3': '综艺', '4': '动漫', '88': '短剧' };
+    var arr = [];
+    Object.keys(rule.filter).forEach(function (k) {
+        arr.push({ key: k, name: names[k] || k, value: rule.filter[k] });
+    });
+    rule.filter = arr; // 数组格式: 严格按标准解析的客户端也能拿到筛选项
+})();
+
 // drpy2 引擎以 eval("(function(){...})()") 的 IIFE 方式加载本文件(drpy2.min.js init 函数),
 // 本文件的顶层函数只在包装作用域内可见; 而一级/二级/搜索/lazy 等 js: 代码块由引擎在包装外
 // 的全局作用域执行, 必须把辅助函数挂到全局对象上才能被调用
