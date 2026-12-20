@@ -10,6 +10,13 @@
 //     搜索     /anonymous/video/searchByWord (keyword, pageNum, pageSize)
 //     详情     /anonymous/video/detail       (id)
 //     取流     /anonymous/v2/video/episode/url (clientType=1, id=<vodId>, nid=<剧集id>)
+//
+// drpy2 引擎适配说明(修复点):
+//   1. 一级/推荐/搜索 的 js: 代码块由引擎 eval 执行, 返回值被丢弃, 结果必须赋给全局 VODS
+//      (原来用 return 会抛 SyntaxError, 导致站点"无法识别/无内容")
+//   2. 二级 的 js: 代码块结果必须赋给全局 VOD
+//   3. 一级 代码块中筛选变量是 MY_FL (引擎不提供 fl)
+//   4. lazy 免嗅探必须配合 play_parse: true 才会生效
 
 var Y5_HOST = 'https://jysct15.com';
 var Y5_API = Y5_HOST + '/api/mw-movie';
@@ -32,74 +39,60 @@ function y5Utf8Bytes(s) {
     return out;
 }
 
-// ---------------- MD5 (输出16进制小写字符串) ----------------
+// ---------------- MD5 (RFC 1321 标准实现, 常量由 T 表公式生成, 输出16进制小写字符串) ----------------
+var y5T = (function () {
+    var t = [];
+    for (var i = 0; i < 64; i++) { t.push(Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0); }
+    return t;
+})();
+
 function y5Md5Bytes(bytes) {
+    var S1 = [7, 12, 17, 22], S2 = [5, 9, 14, 20], S3 = [4, 11, 16, 23], S4 = [6, 10, 15, 21];
+    var st = [0x67452301, 0xefcdab89 | 0, 0x98badcfe | 0, 0x10325476];
+    var n = bytes.length;
+    var totalLen = (((n + 8) >> 6) + 1) << 6;
+    var msg = bytes.slice();
+    msg.push(0x80);
+    while (msg.length < totalLen) { msg.push(0); }
+    var bits = n * 8;
+    var hi = Math.floor(bits / 4294967296);
+    var lo = (bits >>> 0);
+    // 64 位比特长度, 小端序: 低 32 位在前 (m[14]=低字, m[15]=高字)
+    msg[totalLen - 8] = lo & 0xff;
+    msg[totalLen - 7] = (lo >>> 8) & 0xff;
+    msg[totalLen - 6] = (lo >>> 16) & 0xff;
+    msg[totalLen - 5] = (lo >>> 24) & 0xff;
+    msg[totalLen - 4] = hi & 0xff;
+    msg[totalLen - 3] = (hi >>> 8) & 0xff;
+    msg[totalLen - 2] = (hi >>> 16) & 0xff;
+    msg[totalLen - 1] = (hi >>> 24) & 0xff;
+    for (var off = 0; off < totalLen; off += 64) {
+        var m = [];
+        for (var j = 0; j < 16; j++) {
+            m[j] = (msg[off + j * 4]) | (msg[off + j * 4 + 1] << 8) | (msg[off + j * 4 + 2] << 16) | (msg[off + j * 4 + 3] << 24);
+        }
+        var a = st[0], b = st[1], c = st[2], d = st[3];
+        for (var i2 = 0; i2 < 64; i2++) {
+            var f, g, s;
+            if (i2 < 16) { f = (b & c) | (~b & d); g = i2; s = S1[i2 % 4]; }
+            else if (i2 < 32) { f = (d & b) | (~d & c); g = (5 * i2 + 1) % 16; s = S2[i2 % 4]; }
+            else if (i2 < 48) { f = b ^ c ^ d; g = (3 * i2 + 5) % 16; s = S3[i2 % 4]; }
+            else { f = c ^ (b | ~d); g = (7 * i2) % 16; s = S4[i2 % 4]; }
+            var tmp = d;
+            d = c;
+            c = b;
+            var sum = (a + f + y5T[i2] + m[g]) | 0;
+            b = (b + ((sum << s) | (sum >>> (32 - s)))) | 0;
+            a = tmp;
+        }
+        st[0] = (st[0] + a) | 0; st[1] = (st[1] + b) | 0;
+        st[2] = (st[2] + c) | 0; st[3] = (st[3] + d) | 0;
+    }
     var hexchr = '0123456789abcdef';
-    function add32(a, b) { return (a + b) & 0xffffffff; }
-    function cmn(q, a, b, x, s, t) {
-        a = add32(add32(a, q), add32(x, t));
-        return add32(((a << s) | (a >>> (32 - s))) | 0, b);
-    }
-    function ff(a, b, c, d, x, s, t) { return cmn((b & c) | (~b & d), a, b, x, s, t); }
-    function gg(a, b, c, d, x, s, t) { return cmn((b & d) | (c & ~d), a, b, x, s, t); }
-    function hh(a, b, c, d, x, s, t) { return cmn(b ^ c ^ d, a, b, x, s, t); }
-    function ii(a, b, c, d, x, s, t) { return cmn(c ^ (b | ~d), a, b, x, s, t); }
-    function cycle(x, k) {
-        var a = x[0], b = x[1], c = x[2], d = x[3];
-        a = ff(a,b,c,d,k[0],7,-680876936);   d = ff(d,a,b,c,k[1],12,-389564586);
-        c = ff(c,d,a,b,k[2],17,606105819);   b = ff(b,c,d,a,k[3],22,-1044525330);
-        a = ff(a,b,c,d,k[4],7,-176418897);   d = ff(d,a,b,c,k[5],12,1200080426);
-        c = ff(c,d,a,b,k[6],17,-1473231341); b = ff(b,c,d,a,k[7],22,-45705983);
-        a = ff(a,b,c,d,k[8],7,1770035416);   d = ff(d,a,b,c,k[9],12,-1958414417);
-        c = ff(c,d,a,b,k[10],17,-42063);     b = ff(b,c,d,a,k[11],22,-1990404162);
-        a = ff(a,b,c,d,k[12],7,1804603682);  d = ff(d,a,b,c,k[13],12,-40341101);
-        c = ff(c,d,a,b,k[14],17,-1502002290);b = ff(b,c,d,a,k[15],22,1236535329);
-        a = gg(a,b,c,d,k[1],5,-165796510);   d = gg(d,a,b,c,k[6],9,-1069501632);
-        c = gg(c,d,a,b,k[11],14,643717713);  b = gg(b,c,d,a,k[0],20,-373897302);
-        a = gg(a,b,c,d,k[5],5,-701558691);   d = gg(d,a,b,c,k[10],9,38016083);
-        c = gg(c,d,a,b,k[15],14,-660478335); b = gg(b,c,d,a,k[4],20,-405537848);
-        a = gg(a,b,c,d,k[9],5,568446438);    d = gg(d,a,b,c,k[14],9,-1019803690);
-        c = gg(c,d,a,b,k[3],14,-187363961);  b = gg(b,c,d,a,k[8],20,1163531501);
-        a = gg(a,b,c,d,k[13],5,-1444681467); d = gg(d,a,b,c,k[2],9,-51403784);
-        c = gg(c,d,a,b,k[7],14,1735328473);  b = gg(b,c,d,a,k[12],20,-1926607734);
-        a = hh(a,b,c,d,k[5],4,-378558);      d = hh(d,a,b,c,k[8],11,-2022574463);
-        c = hh(c,d,a,b,k[11],16,1839030562); b = hh(b,c,d,a,k[14],23,-35309556);
-        a = hh(a,b,c,d,k[1],4,-1530992060);  d = hh(d,a,b,c,k[4],11,1272893353);
-        c = hh(c,d,a,b,k[7],16,-155497632);  b = hh(b,c,d,a,k[10],23,-1094730640);
-        a = hh(a,b,c,d,k[13],4,681279174);   d = hh(d,a,b,c,k[0],11,-358537222);
-        c = hh(c,d,a,b,k[3],16,-722521979);  b = hh(b,c,d,a,k[6],23,76029189);
-        a = hh(a,b,c,d,k[9],4,-640364487);   d = hh(d,a,b,c,k[12],11,-421815835);
-        c = hh(c,d,a,b,k[15],16,530742520);  b = hh(b,c,d,a,k[2],23,-995338651);
-        a = ii(a,b,c,d,k[0],6,-198630844);   d = ii(d,a,b,c,k[7],10,1126891415);
-        c = ii(c,d,a,b,k[14],15,-1416354905);b = ii(b,c,d,a,k[5],21,-57434055);
-        a = ii(a,b,c,d,k[12],6,1700485571);  d = ii(d,a,b,c,k[3],10,-1894986606);
-        c = ii(c,d,a,b,k[10],15,-1051523);   b = ii(b,c,d,a,k[1],21,-2054922799);
-        a = ii(a,b,c,d,k[8],6,1873313359);   d = ii(d,a,b,c,k[15],10,-30611744);
-        c = ii(c,d,a,b,k[6],15,-1560198380); b = ii(b,c,d,a,k[13],21,1309151649);
-        a = ii(a,b,c,d,k[4],6,-145523070);   d = ii(d,a,b,c,k[11],10,-1120210379);
-        c = ii(c,d,a,b,k[2],15,718787259);   b = ii(b,c,d,a,k[9],21,-343485551);
-        x[0] = add32(a, x[0]); x[1] = add32(b, x[1]);
-        x[2] = add32(c, x[2]); x[3] = add32(d, x[3]);
-    }
-    function blk(b) {
-        var md = [], i;
-        for (i = 0; i < 64; i++) { md[i >> 2] = (md[i >> 2] || 0) | (b[i] << ((i % 4) << 3)); }
-        return md;
-    }
-    var st = [1732584193, -271733879, -1732584194, 271733878];
-    var n = bytes.length, i;
-    for (i = 64; i <= n; i += 64) { cycle(st, blk(bytes.slice(i - 64, i))); }
-    var tail = bytes.slice(i - 64);
-    var t2 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    for (i = 0; i < tail.length; i++) { t2[i >> 2] = (t2[i >> 2] || 0) | (tail[i] << ((i % 4) << 3)); }
-    t2[i >> 2] = (t2[i >> 2] || 0) | (0x80 << ((i % 4) << 3));
-    if (i > 55) { cycle(st, t2); t2 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; }
-    t2[14] = n * 8;
-    cycle(st, t2);
     var out = '';
-    for (i = 0; i < 4; i++) {
-        for (var j = 0; j < 4; j++) {
-            out += hexchr.charAt((st[i] >> (j * 8 + 4)) & 0xf) + hexchr.charAt((st[i] >> (j * 8)) & 0xf);
+    for (var i = 0; i < 4; i++) {
+        for (var j2 = 0; j2 < 4; j2++) {
+            out += hexchr.charAt((st[i] >> (j2 * 8 + 4)) & 0xf) + hexchr.charAt((st[i] >> (j2 * 8)) & 0xf);
         }
     }
     return out;
@@ -225,6 +218,7 @@ var rule = {
     filterable: 1,
     searchable: 1,
     quickSearch: 1,
+    play_parse: true, // drpy2 引擎要求开启此项 lazy 免嗅探才会生效
     timeout: 8000,
     lazy: 'js:let ids=input.split("-");let j=y5Call("/anonymous/v2/video/episode/url",{clientType:"1",id:ids[0],nid:ids[1]});let arr=(j.data||{}).list||[];let u="";for(let i=0;i<arr.length;i++){if(arr[i].url){u=arr[i].url;break;}}input=u',
     filter: {
@@ -246,16 +240,20 @@ var rule = {
             var j = y5Call('/anonymous/video/list', { type1: String(t), pageNum: '1', pageSize: '12', sort: '1' });
             out = out.concat(y5ListToVods((j.data || {}).list || []));
         });
-        return out;
+        // drpy2 对 js: 代码块丢弃返回值, 必须赋值给全局 VODS (原 return 写法会抛 SyntaxError)
+        VODS = out;
     }),
     一级: $js.toString(() => {
         var p = { type1: String(MY_CATE), pageNum: String(MY_PAGE), pageSize: '24' };
-        if (fl && fl['class']) { p.v_class = fl['class']; }
-        if (fl && fl['year']) { p.year = fl['year']; }
-        if (fl && fl['area']) { p.area = fl['area']; }
-        if (fl && fl['lang']) { p.lang = fl['lang']; }
+        // drpy2 一级 js 代码块中的筛选变量是 MY_FL, 引擎未定义 fl
+        var f = (typeof MY_FL === 'object' && MY_FL) ? MY_FL : {};
+        if (f['class']) { p.v_class = f['class']; }
+        if (f['year']) { p.year = f['year']; }
+        if (f['area']) { p.area = f['area']; }
+        if (f['lang']) { p.lang = f['lang']; }
         var j = y5Call('/anonymous/video/list', p);
-        return y5ListToVods((j.data || {}).list || []);
+        // drpy2 对 js: 代码块丢弃返回值, 必须赋值给全局 VODS
+        VODS = y5ListToVods((j.data || {}).list || []);
     }),
     二级: $js.toString(() => {
         var j = y5Call('/anonymous/video/detail', { id: String(input) });
@@ -265,7 +263,8 @@ var rule = {
         eps.forEach(function (e) {
             items.push((e.name || '播放') + '$' + String(v.vodId) + '-' + String(e.nid));
         });
-        return {
+        // drpy2 二级 js 代码块的结果必须赋值给全局 VOD
+        VOD = {
             vod_id: String(v.vodId),
             vod_name: v.vodName || '',
             vod_pic: v.vodPic || '',
@@ -283,6 +282,7 @@ var rule = {
     }),
     搜索: $js.toString(() => {
         var j = y5Call('/anonymous/video/searchByWord', { keyword: String(KEY), pageNum: '1', pageSize: '20' });
-        return y5ListToVods(((j.data || {}).result || {}).list || []);
+        // drpy2 对 js: 代码块丢弃返回值, 必须赋值给全局 VODS
+        VODS = y5ListToVods(((j.data || {}).result || {}).list || []);
     })
 };
