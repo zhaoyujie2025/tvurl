@@ -226,7 +226,8 @@ var rule = {
     quickSearch: 1,
     play_parse: true, // drpy2 引擎要求开启此项 lazy 免嗅探才会生效
     timeout: 8000,
-    lazy: 'js:let ids=String(input).split("-");let vid=ids[0],nid=ids[1];let j=y5Call("/anonymous/v2/video/episode/url",{clientType:"1",id:vid,nid:nid});let arr=(j.data||{}).list||[];let u="";for(let i=0;i<arr.length;i++){if(arr[i].url&&!arr[i].needLogin){u=arr[i].url;break;}}if(!u){for(let i=0;i<arr.length;i++){if(arr[i].url){u=arr[i].url;break;}}}if(u){input=u}',
+    // input 形如 vodId-nid-清晰度; 优先取本线路对应的清晰度, 取不到再依次退到最高清晰度和第一条可用地址
+    lazy: 'js:let ids=String(input).split("-");let vid=ids[0],nid=ids[1],res=ids[2];let j=y5Call("/anonymous/v2/video/episode/url",{clientType:"1",id:vid,nid:nid});let arr=(j.data||{}).list||[];let u="";for(let i=0;i<arr.length;i++){if(arr[i].url&&String(arr[i].resolution)===String(res)){u=arr[i].url;break;}}if(!u){let best=-1;for(let i=0;i<arr.length;i++){if(arr[i].url&&Number(arr[i].resolution)>best){best=Number(arr[i].resolution);u=arr[i].url;}}}if(!u){for(let i=0;i<arr.length;i++){if(arr[i].url){u=arr[i].url;break;}}}if(u){input=u}',
     filter: {
         '1': [{ key: 'class', name: '类型', value: [{n:'全部',v:''},{n:'喜剧',v:'喜剧'},{n:'动作',v:'动作'},{n:'爱情',v:'爱情'},{n:'科幻',v:'科幻'},{n:'悬疑',v:'悬疑'},{n:'奇幻',v:'奇幻'},{n:'恐怖',v:'恐怖'},{n:'剧情',v:'剧情'},{n:'犯罪',v:'犯罪'},{n:'战争',v:'战争'},{n:'动画',v:'动画'},{n:'纪录片',v:'纪录片'}] },
               { key: 'year', name: '年份', value: [{n:'全部',v:''},{n:'2026',v:'2026'},{n:'2025',v:'2025'},{n:'2024',v:'2024'},{n:'2023',v:'2023'},{n:'2022',v:'2022'},{n:'2021',v:'2021'},{n:'2020',v:'2020'},{n:'更早',v:'2019'}] },
@@ -270,10 +271,23 @@ var rule = {
         var j = y5Call('/anonymous/video/detail', { id: vid });
         var v = j.data || {};
         var eps = v.episodeList || [];
-        var items = [];
-        eps.forEach(function (e) {
-            items.push((e.name || '播放') + '$' + String(v.vodId) + '-' + String(e.nid));
-        });
+        // 本站取流接口按清晰度返回多档地址(蓝光1080/高清720/标清480),
+        // 用第一集探测实际档位, 生成可切换线路; 探测失败则回退固定三档
+        var RES = [{ r: 1080, n: '蓝光' }, { r: 720, n: '高清' }, { r: 480, n: '标清' }];
+        var lines = [];
+        if (eps.length) {
+            var pl = [];
+            try {
+                var probe = y5Call('/anonymous/v2/video/episode/url', { clientType: '1', id: String(v.vodId), nid: String(eps[0].nid) });
+                pl = ((probe.data || {}).list) || [];
+            } catch (e) { pl = []; }
+            RES.forEach(function (o) {
+                for (var i = 0; i < pl.length; i++) {
+                    if (Number(pl[i].resolution) === o.r && pl[i].url) { lines.push(o); break; }
+                }
+            });
+        }
+        if (!lines.length) { lines = RES; }
         // drpy2 二级 js 代码块的结果必须赋值给全局 VOD
         VOD = {
             vod_id: String(v.vodId),
@@ -287,8 +301,12 @@ var rule = {
             vod_actor: v.vodActor || '',
             vod_remarks: (v.vodVersion || '') + ' ' + (v.vodScore || ''),
             vod_content: (v.vodBlurb || '').replace(/<[^>]*>/g, ''),
-            vod_play_from: 'Y5线路',
-            vod_play_url: items.join('#')
+            vod_play_from: lines.map(function (x) { return x.n; }).join('&'),
+            vod_play_url: lines.map(function (L) {
+                return eps.map(function (e) {
+                    return (e.name || '播放') + '$' + String(v.vodId) + '-' + String(e.nid) + '-' + L.r;
+                }).join('#');
+            }).join('&')
         };
     }),
     搜索: $js.toString(() => {
